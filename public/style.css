@@ -1,0 +1,154 @@
+/* 白地・システムフォント・角丸と影なし。アクセントは #66CCFF（面と線だけに使い、上の文字は濃い色） */
+:root{
+  --bg:#FFFFFF; --ink:#222222; --sub:#767676; --line:#DDDDDD;
+  --fill:#F2F2F2; --fill-2:#E4E4E4; --fill-3:#D4D4D4;
+  --accent:#66CCFF; --accent-2:#4DBEF7; --on-accent:#111111;
+  --link:#0645AD;
+  --font:"Hiragino Kaku Gothic ProN","Hiragino Sans",Meiryo,sans-serif;
+  color-scheme:light;
+}
+/* ダーク：地は黒 #111111（紺にしない）。黒の上の部品の色はすべて #CCEEFF にし、#66CCFF は使わない */
+:root[data-theme="dark"]{
+  --bg:#111111; --ink:#EEEEEE; --sub:#999999; --line:#333333;
+  --fill:#1E1E1E; --fill-2:#2A2A2A; --fill-3:#3A3A3A;
+  --accent:#CCEEFF; --accent-2:#B3E4FF; --on-accent:#111111;
+  --link:#CCEEFF;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.7 var(--font)}
+button,input{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+sub,sup{font-size:75%;line-height:0;position:relative;vertical-align:baseline}
+sup{top:-.5em}
+sub{bottom:-.25em}
+.sub{color:var(--sub)}
+.cm{font-family:"Segoe UI","Helvetica Neue",Arial,sans-serif}
+
+/* ヘッダ */
+.top{border-bottom:1px solid var(--line)}
+.top-in{max-width:780px;margin:0 auto;padding:10px 20px;display:flex;align-items:baseline;gap:20px}
+.brand{font-weight:700;font-size:18px;color:var(--ink);text-decoration:none}
+.nav{display:flex;gap:16px;margin-left:auto;font-size:14px}
+.nav a{color:var(--link)}
+.nav a[aria-current=page]{color:var(--ink);font-weight:700;text-decoration:none}
+.nav .link{white-space:nowrap}
+
+main{max-width:780px;margin:0 auto;padding:8px 20px 64px}
+h2{font-size:16px;line-height:1.5;margin:28px 0 8px}
+
+/* ボタン：枠なしの単色 */
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:42px;padding:8px 20px;border:0;background:var(--fill-2);cursor:pointer;font-weight:700;line-height:1.4}
+.btn:hover{background:var(--fill-3)}
+.btn.primary{background:var(--accent);color:var(--on-accent)}
+.btn.primary:hover{background:var(--accent-2)}
+.btn:disabled{opacity:.45;cursor:default}
+.btn:disabled:hover{background:var(--fill-2)}
+.btn.primary:disabled:hover{background:var(--accent)}
+.link{border:0;background:none;padding:0;color:var(--link);text-decoration:underline;cursor:pointer}
+
+/* 書き方のまちがいの一覧 */
+.notice{margin-top:20px;padding:12px 16px;background:var(--fill);border-left:4px solid var(--accent)}
+.notice h2{margin:0 0 4px}
+.notice ul{margin:0;padding-left:1.2em;font-size:14px}
+.notice li{margin:2px 0}
+
+/* 範囲の表 */
+.tools{display:flex;gap:16px;margin:0 0 6px;font-size:14px}
+table.scope{width:100%;border-collapse:collapse}
+.scope th{font-weight:400;font-size:13px;color:var(--sub);text-align:right;padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+.scope td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:right;font-variant-numeric:tabular-nums;vertical-align:middle}
+.scope th:first-child,.scope td:first-child{text-align:left;padding-left:0}
+.scope th:last-child,.scope td:last-child{padding-right:0}
+.scope tr.subj td{font-weight:700}
+.scope tr.topic td{font-size:14px}
+.scope tr.topic td:first-child{padding-left:28px}
+.scope tr.total td{color:var(--sub);font-size:14px;border-bottom:0}
+.scope label{display:inline-flex;align-items:center;gap:8px;cursor:pointer}
+.scope input[type=checkbox]{flex:none;width:18px;height:18px;margin:0;accent-color:var(--accent)}
+.toggle{border:0;background:none;padding:2px 0;color:var(--link);font-size:13px;cursor:pointer;white-space:nowrap}
+.zero{color:var(--sub)}
+
+/* 記録 */
+.summary{margin:0}
+.scope .of{color:var(--sub);font-size:13px}
+.scope tr.total td:first-child{color:var(--sub)}
+.stats tr.total td{color:var(--ink)}
+.note{margin:8px 0 0;font-size:13px;color:var(--sub)}
+.stats th:nth-child(n+2),.stats td:nth-child(n+2),.days th:nth-child(n+2),.days td:nth-child(n+2){width:6.5em}
+
+/* 出題のしかた */
+.opt{display:grid;grid-template-columns:6em minmax(0,1fr);gap:10px 12px;align-items:center}
+.opt-l{font-size:14px;color:var(--sub)}
+.seg{display:flex;flex-wrap:wrap;gap:4px}
+.seg label{position:relative}
+.seg input{position:absolute;opacity:0;width:1px;height:1px}
+.seg span{display:block;padding:6px 14px;background:var(--fill);cursor:pointer;font-size:14px;white-space:nowrap}
+.seg span:hover{background:var(--fill-2)}
+.seg input:checked+span{background:var(--accent);color:var(--on-accent);font-weight:700}
+.seg input:focus-visible+span{outline:2px solid var(--ink);outline-offset:2px}
+.go{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin:24px 0 0}
+.go .sub{font-size:14px}
+.foot{margin-top:48px;font-size:13px}
+
+/* 出題 */
+.qmeta{display:flex;align-items:baseline;gap:16px;padding:12px 0 10px;border-bottom:1px solid var(--line);font-size:14px;color:var(--sub)}
+.qmeta .where{flex:1;min-width:0}
+.qmeta .count{font-variant-numeric:tabular-nums;white-space:nowrap}
+.stmt{margin:20px 0;font-size:18px;line-height:1.85;overflow-wrap:anywhere}
+.choices{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.choice{display:grid;grid-template-columns:1.5em minmax(0,1fr) auto;align-items:baseline;gap:10px;width:100%;min-height:50px;padding:12px 16px;border:0;background:var(--fill);text-align:left;cursor:pointer;line-height:1.65;overflow-wrap:anywhere}
+.choice:hover{background:var(--fill-2)}
+.choice .no{font-weight:700;color:var(--sub);font-variant-numeric:tabular-nums}
+.choice .tag{font-size:13px;font-weight:700;white-space:nowrap}
+.choice:disabled{cursor:default;color:var(--sub)}
+.choice:disabled:hover{background:var(--fill)}
+.choice.is-correct,.choice.is-correct:hover{background:var(--accent);color:var(--on-accent)}
+.choice.is-correct .no{color:var(--on-accent)}
+.choice.is-mine,.choice.is-mine:hover{background:var(--fill-3);color:var(--ink)}
+.choice.is-mine .no{color:var(--ink)}
+.dunno{margin:12px 0 0;font-size:14px}
+.fb{margin-top:20px;padding-top:14px;border-top:1px solid var(--line)}
+.verdict{margin:0;font-size:18px;font-weight:700}
+.verdict .sub{font-size:15px;font-weight:400;margin-left:8px}
+.expl{margin:8px 0 0;overflow-wrap:anywhere}
+.fb .btn{margin-top:18px}
+
+/* 結果 */
+.score{margin:0;font-size:18px}
+.score b{font-size:20px}
+.acts{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0 0}
+.review{list-style:none;margin:0;padding:0}
+.review li{padding:14px 0;border-top:1px solid var(--line)}
+.review .where{margin:0;font-size:13px;color:var(--sub)}
+.review .stmt-s{margin:4px 0 8px;overflow-wrap:anywhere}
+.review .ans{margin:2px 0;display:grid;grid-template-columns:7.5em minmax(0,1fr);gap:8px;font-size:15px;overflow-wrap:anywhere}
+.review .ans b{font-weight:400;font-size:14px;color:var(--sub)}
+.review .ans.ok span{font-weight:700}
+.review .expl{font-size:15px;color:var(--ink);margin-top:8px}
+
+/* キー操作の案内は、キーボードのない端末では出さない */
+@media (hover:none) and (pointer:coarse){
+  .key{display:none}
+}
+
+@media (max-width:600px){
+  .top-in{padding:10px 16px}
+  main{padding:4px 16px 56px}
+  .stmt{font-size:17px}
+  .choice{grid-template-columns:1.2em minmax(0,1fr);gap:2px 8px;padding:12px 12px}
+  .choice .tag{grid-column:2}
+  .choice .tag:empty{display:none}
+  .scope th,.scope td{padding-left:4px;padding-right:4px}
+  .scope tr.topic td:first-child{padding-left:20px}
+  .scope .hide-sp{display:none}
+  .stats th:nth-child(n+2),.stats td:nth-child(n+2){width:4.6em}
+  .days th:nth-child(n+2),.days td:nth-child(n+2){width:3.8em}
+  .days td:first-child{white-space:nowrap}
+  .stats tr.topic td:first-child{padding-left:14px}
+  .opt{grid-template-columns:1fr;gap:4px}
+  .opt .seg{margin-bottom:10px}
+  .review .ans{grid-template-columns:1fr;gap:2px}
+}

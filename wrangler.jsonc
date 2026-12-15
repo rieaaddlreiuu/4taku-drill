@@ -1,0 +1,13 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "4taku-drill",
+  "compatibility_date": "2026-12-01",
+  // 静的なファイルだけのサイトなので、Worker のスクリプトは使わず public/ をそのまま配信する
+  "assets": {
+    "directory": "./public"
+  },
+  // 公開先（iise2xqyz.com は Cloudflare で DNS を管理しているゾーン。デプロイ時に DNS レコードと証明書が自動で作られる）
+  "routes": [
+    { "pattern": "4taku-drill.iise2xqyz.com", "custom_domain": true }
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "name": "4taku-drill",
+  "private": true,
+  "description": "期末試験の知識を固めるための4択問題サイト",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "^4.164.0"
+  }
+}
