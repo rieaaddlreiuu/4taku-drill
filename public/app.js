@@ -3,13 +3,14 @@
 (() => {
   const KEY = '4taku-drill:v1';
   const COUNTS = [10, 20, 50, 0];  // 0 は「すべて」
-  const MODES = [['all', 'すべて'], ['new', 'まだ解いていない'], ['wrong', '前回まちがえた']];
+  const MODES = [['all', 'すべて'], ['new', 'まだ解いていない'], ['wrong', '前回まちがえた'], ['auto', 'おまかせ']];
 
   const sources = [];     // QUIZ.add で渡されたもの {subject, text, file, line}
   const loadErrors = [];  // ファイルを読めなかったときのメッセージ
   let fileList = [];
   let Q = [];             // 読み取れた問題
   let subjects = [];      // [{name, topics:[{name, key, qs}]}]
+  let concepts = new Map(); // 用語 { key, subject, name, qs, pre, order }（キーは「科目\u0001用語」）
   let parseErrors = [];
 
   const $app = document.getElementById('app');
@@ -93,7 +94,8 @@
         const id = hash(src.subject + '\u0001' + stmt + '\u0001' + q.choices[answer].text);
         if (seen.has(id)) return bad('同じ問題がすでにあります');
         seen.add(id);
-        Q.push({ id, subject: src.subject, topic: q.topic, stmt, choices: q.choices.map(c => c.text), answer, expl: q.expl.join('\n') });
+        Q.push({ id, subject: src.subject, topic: q.topic, stmt, choices: q.choices.map(c => c.text), answer, expl: q.expl.join('\n'),
+          about: q.about, pre: q.pre, basic: !!q.basic, where: where(q.i), head });
       };
 
       lines.forEach((raw, i) => {
@@ -101,8 +103,15 @@
         if (!t || t.startsWith('//')) return;
         let m;
         if ((m = t.match(/^##\s+(.+)$/))) { finish(); topic = m[1].trim(); return; }
-        if ((m = t.match(/^Q[.．:：]\s*(.*)$/))) { finish(); cur = { i, topic, stmt: m[1] ? [m[1]] : [], choices: [], expl: [] }; return; }
+        if ((m = t.match(/^Q[.．:：]\s*(.*)$/))) { finish(); cur = { i, topic, stmt: m[1] ? [m[1]] : [], choices: [], expl: [], about: [], pre: [] }; return; }
         if (!cur) { parseErrors.push(where(i) + '：問題（Q. で始まる行）より前にある行です「' + t.slice(0, 20) + '」'); return; }
+        // 扱う: その問題が確かめる用語 / 基礎: 扱うと同じで、その用語だけを確かめる易しい問題 / 前提: 解くのに要る用語（おまかせの出題で使う）
+        if ((m = t.match(/^(扱う|基礎|前提)\s*[:：]\s*(.*)$/))) {
+          const names = m[2].split(/\s*[,、，]\s*/).map(x => x.trim()).filter(Boolean);
+          (m[1] === '前提' ? cur.pre : cur.about).push(...names);
+          if (m[1] === '基礎') cur.basic = true;
+          return;
+        }
         if ((m = t.match(/^([*\-])\s+(.+)$/)) && !cur.expl.length) { cur.choices.push({ ok: m[1] === '*', text: m[2].trim() }); return; }
         if ((m = t.match(/^>\s?(.*)$/))) { cur.expl.push(m[1]); return; }
         if (cur.expl.length) { cur.expl.push(t); return; }
@@ -121,7 +130,30 @@
       if (!t) s.topics.push(t = { name: q.topic, key: q.subject + '\u0001' + q.topic, qs: [] });
       t.qs.push(q);
     }
+
+    // 用語ごとにまとめる。用語の前提は、その用語を扱う問題の前提を合わせたもの。
+    // 用語の順（学ぶ順）は、その用語の基礎問題がファイルに出てくる順（基礎問題がなければ、最初に扱う問題の順）
+    concepts = new Map();
+    Q.forEach((q, qi) => q.about.forEach(name => {
+      const key = ck(q.subject, name);
+      let c = concepts.get(key);
+      if (!c) concepts.set(key, c = { key, subject: q.subject, name, qs: [], pre: [], order: qi, hasBasic: false });
+      if (q.basic && !c.hasBasic) { c.order = qi; c.hasBasic = true; }
+      c.qs.push(q);
+    }));
+    Q.forEach(q => q.about.forEach(name => {
+      const c = concepts.get(ck(q.subject, name));
+      q.pre.forEach(p => { if (p !== name && !c.pre.includes(p)) c.pre.push(p); });
+    }));
+    for (const q of Q) {
+      for (const p of q.pre) {
+        if (!concepts.has(ck(q.subject, p))) parseErrors.push(q.where + '：前提「' + p + '」を扱う問題がありません（扱う: ' + p + ' の問題を足すか、用語名をそろえてください）（Q. ' + q.head + '…）');
+      }
+    }
+    concepts.forEach(c => c.pre.sort((a, b) => (concepts.get(ck(c.subject, a)) || { order: 1e9 }).order - (concepts.get(ck(c.subject, b)) || { order: 1e9 }).order));
   }
+
+  const ck = (subject, name) => subject + '\u0001' + name;
 
   function hash(str) {  // cyrb53
     let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
@@ -142,6 +174,7 @@
     if (!o || typeof o !== 'object') o = {};
     o.q = o.q && typeof o.q === 'object' ? o.q : {};
     o.d = o.d && typeof o.d === 'object' ? o.d : {};  // 日ごとの回答数 { "2026-12-15": {n, c} }
+    o.k = o.k && typeof o.k === 'object' ? o.k : {};  // 用語ごとの記録 { "科目\u0001用語": {n, c, s（続けて正解した回数）, t} }
     o.s = Object.assign({ off: [], open: [], mode: 'all', count: 20, theme: null }, o.s);  // theme が null なら OS の設定に合わせる
     return o;
   }
@@ -154,8 +187,26 @@
     r.t = Date.now();
     const day = store.d[dayKey()] || (store.d[dayKey()] = { n: 0, c: 0 });
     day.n++; if (ok) day.c++;
+    for (const name of q.about) {
+      const key = ck(q.subject, name);
+      const k = store.k[key] || (store.k[key] = { n: 0, c: 0, s: 0 });
+      k.n++;
+      if (ok) { k.c++; k.s++; } else k.s = 0;
+      k.t = Date.now();
+    }
     save();
   }
+
+  // 用語の状態。4択は当てずっぽうでも当たるので、2回続けて正解したら「わかっている」とする
+  //   ok: わかっている / weak: まちがえたあと、まだ2回続けて正解していない / once: 1回だけ正解 / new: まだ解いていない
+  function cstat(key) {
+    const k = store.k[key];
+    if (!k || !k.n) return 'new';
+    if (k.s >= 2) return 'ok';
+    if (k.n > k.c) return 'weak';
+    return 'once';
+  }
+  const CSTAT_LABEL = { ok: 'わかっている', weak: 'あやしい', once: '1回正解', new: 'まだ' };
 
   function dayKey(d = new Date()) {
     return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
@@ -167,6 +218,7 @@
   }
 
   function inMode(q, mode) {
+    if (mode === 'auto') return q.about.length > 0;
     const r = store.q[q.id];
     if (mode === 'new') return !r || !r.n;
     if (mode === 'wrong') return !!r && r.n > 0 && r.last === 0;
@@ -273,8 +325,13 @@
         (c ? c + '問' : 'すべて') + '</span></label>').join('') + '</div></div>';
 
     const n = count ? Math.min(count, pool.length) : pool.length;
+    const auto = store.s.mode === 'auto';
+    const goText = !pool.length
+      ? (auto ? '範囲に、おまかせで出せる問題（用語の印が付いた問題）がありません。いまは代数学Ⅱだけです' : '対象の問題がありません')
+      : auto ? (count || pool.length) + '問。まちがえたら前提の用語へ下りて、わかるところから積み直します'
+      : '対象の ' + pool.length + '問から ' + n + '問';
     h += '<p class="go"><button class="btn primary" data-act="start"' + (pool.length ? '' : ' disabled') + '>始める</button>' +
-      '<span class="sub">' + (pool.length ? '対象の ' + pool.length + '問から ' + n + '問' : '対象の問題がありません') + '</span></p>';
+      '<span class="sub">' + goText + '</span></p>';
 
     $app.innerHTML = h;
     $app.querySelectorAll('input[data-mixed]').forEach(el => { el.indeterminate = true; });
@@ -303,6 +360,22 @@
     });
     h += '<tbody>' + row('total', '合計', tot, false) + '</tbody></table>';
     h += '<p class="note">正答率は、同じ問題を何回か解いたときも1回ずつ数えたものです。</p>';
+
+    // 用語ごとの状態（用語の印が付いた科目だけ）
+    subjects.forEach(s => {
+      const list = [...concepts.values()].filter(c => c.subject === s.name).sort((a, b) => a.order - b.order);
+      if (!list.length) return;
+      const cnt = { ok: 0, weak: 0, once: 0, new: 0 };
+      list.forEach(c => cnt[cstat(c.key)]++);
+      h += '<h2>用語ごと（' + esc(s.name) + '）</h2><p class="summary">' + list.length + '語のうち、わかっている ' + cnt.ok + '・あやしい ' + cnt.weak +
+        '・1回正解 ' + cnt.once + '・まだ ' + cnt.new + '。2回続けて正解すると「わかっている」になります。</p>' +
+        '<table class="scope terms"><thead><tr><th>用語</th><th>状態</th><th>正解 / 回答</th></tr></thead><tbody>' +
+        list.map(c => {
+          const st = cstat(c.key), k = store.k[c.key] || { n: 0, c: 0 };
+          return '<tr class="st-' + st + '"><td>' + fmt(c.name) + '</td><td>' + CSTAT_LABEL[st] + '</td><td>' +
+            (k.n ? k.c + '<span class="of"> / ' + k.n + '</span>' : '<span class="zero">—</span>') + '</td></tr>';
+        }).join('') + '</tbody></table>';
+    });
 
     const days = Object.keys(store.d).filter(k => store.d[k].n).sort().reverse().slice(0, 30);
     h += '<h2>日ごとの記録</h2>';
@@ -345,14 +418,140 @@
   }
 
   // ---------- 出題 ----------
+  const makeItem = (q, note) => ({ q, order: shuffle(q.choices.map((_, i) => i)), picked: null, note: note || '' });
+
   function start(list) {
+    if (!list && store.s.mode === 'auto') return startAuto();
     let pool = list ? list.slice() : selectedQs().filter(q => inMode(q, store.s.mode));
     shuffle(pool);
     if (!list && store.s.count) pool = pool.slice(0, store.s.count);
     if (!pool.length) return;
-    view.session = { items: pool.map(q => ({ q, order: shuffle(q.choices.map((_, i) => i)), picked: null })), i: 0 };
+    view.session = { items: pool.map(q => makeItem(q)), i: 0 };
     renderQuiz();
     window.scrollTo(0, 0);
+  }
+
+  // ---------- おまかせ：まちがえたら前提の用語へ下り、わかるところから積み直す ----------
+  // stack には「前提を確かめている途中の問題」を積む。{ subject, about（その問題の用語）, q, pending（まだ確かめていない前提）, tries }
+  function startAuto() {
+    const range = selectedQs().filter(q => q.about.length);
+    if (!range.length) return;
+    const s = { auto: true, items: [], i: 0, target: store.s.count || range.length, stack: [], passed: new Set(), stuck: new Set(), fails: {}, range };
+    const first = autoNext(s);
+    if (!first) return;
+    s.items.push(first);
+    view.session = s;
+    renderQuiz();
+    window.scrollTo(0, 0);
+  }
+
+  function autoNext(s) {
+    while (s.stack.length) {
+      const f = s.stack[s.stack.length - 1];
+      // わかっている前提、この回ですでに正解した前提、2回試しても正解しなかった前提は先へ進める
+      while (f.pending.length) {
+        const key = ck(f.subject, f.pending[0]);
+        if (cstat(key) === 'ok' || s.passed.has(key) || s.stuck.has(key) || (f.tries[f.pending[0]] || 0) >= 2 || !concepts.has(key)) f.pending.shift();
+        else break;
+      }
+      if (f.pending.length) {
+        const name = f.pending[0];
+        f.tries[name] = (f.tries[name] || 0) + 1;
+        const q = pickFor(s, f.subject, name);
+        if (q) return makeItem(q, '前の問題の前提「' + name + '」を確かめます');
+        f.pending.shift();
+        continue;
+      }
+      // 前提を確かめ終えたので、元の用語に戻る（できれば別の問題で）。元の用語がこの回で2回まちがえた用語なら戻らない
+      s.stack.pop();
+      if (s.stuck.has(ck(f.subject, f.about))) continue;
+      const q = pickFor(s, f.subject, f.about, f.q) || f.q;
+      return makeItem(q, '前提を確かめたので、「' + f.about + '」に戻ります');
+    }
+    const c = chooseConcept(s);
+    if (c) {
+      const q = pickFor(s, c.subject, c.name);
+      if (q) return makeItem(q);
+    }
+    // 残りの用語がどれも、この回で2回まちがえた用語の先にあるなら、問題を続けても身につかないので区切る
+    if (s.stuck.size) { s.endedStuck = true; return null; }
+    // 範囲の用語がすべてわかっているときは、前に解いてから時間がたった問題を復習する
+    const recent = new Set(s.items.slice(-4).map(x => x.q.id));
+    const rest = s.range.filter(q => !recent.has(q.id));
+    if (!rest.length) return null;
+    const lastT = q => (store.q[q.id] && store.q[q.id].t) || 0;
+    return makeItem(shuffle(rest.slice()).sort((a, b) => lastT(a) - lastT(b))[0]);
+  }
+
+  // 次に取り組む用語を選ぶ。あやしい用語 → まだの用語 → 1回だけ正解した用語の順で、
+  // その用語の前提にあやしい・まだの用語があれば、先にそちらへ下りる（範囲の外の単元の前提にも下りる）
+  function chooseConcept(s) {
+    const keys = new Set();
+    s.range.forEach(q => q.about.forEach(name => keys.add(ck(q.subject, name))));
+    const list = [...keys].map(k => concepts.get(k)).filter(Boolean).sort((a, b) => a.order - b.order);
+    const recent = new Set(s.items.slice(-3).flatMap(x => x.q.about.map(name => ck(x.q.subject, name))));
+    // この回で2回まちがえた用語（stuck）と、直前に出した用語は後回しにする。
+    // 下りた先が後回しの用語なら、その用語に頼る用語もとばして、別の用語を選ぶ
+    const allows = [k => !recent.has(k) && !s.stuck.has(k), k => !s.stuck.has(k)];
+    for (const allow of allows) {
+      for (const want of ['weak', 'new', 'once']) {
+        for (const c of list) {
+          if (cstat(c.key) !== want) continue;
+          const t = descend(c, new Set());
+          if (allow(t.key)) return t;
+        }
+      }
+    }
+    return null;
+  }
+  function descend(c, seen) {
+    seen.add(c.key);
+    for (const p of c.pre) {
+      const pc = concepts.get(ck(c.subject, p));
+      if (!pc || seen.has(pc.key)) continue;
+      const st = cstat(pc.key);
+      if (st === 'weak' || st === 'new') return descend(pc, seen);
+    }
+    return c;
+  }
+
+  // 用語を確かめる問題を1つ選ぶ。この回でまだ出していない問題、基礎問題、前提の少ない問題、
+  // まだ解いたことのない問題、前に解いてから時間がたった問題を先にする
+  function pickFor(s, subject, name, avoid) {
+    const c = concepts.get(ck(subject, name));
+    if (!c) return null;
+    const recent = new Set(s.items.slice(-4).map(x => x.q.id));
+    let cands = c.qs.filter(q => q !== avoid && !recent.has(q.id));
+    if (!cands.length) cands = c.qs.filter(q => q !== avoid);
+    if (!cands.length) return null;
+    const asked = q => s.items.filter(x => x.q === q).length;
+    const rec = q => store.q[q.id] || { n: 0, t: 0 };
+    return shuffle(cands.slice()).sort((a, b) =>
+      asked(a) - asked(b) || b.basic - a.basic || a.pre.length - b.pre.length || rec(a).n - rec(b).n || (rec(a).t || 0) - (rec(b).t || 0))[0];
+  }
+
+  // 答えたあと：正解なら確かめていた前提を通過にし、まちがえたら前提へ下りる
+  function autoAfter(s, it, ok) {
+    const q = it.q;
+    const top = s.stack[s.stack.length - 1];
+    if (ok) {
+      q.about.forEach(name => { const key = ck(q.subject, name); s.passed.add(key); s.stuck.delete(key); });
+      if (top && top.pending.length && q.about.includes(top.pending[0])) top.pending.shift();
+      return;
+    }
+    q.about.forEach(name => {
+      const key = ck(q.subject, name);
+      s.passed.delete(key);
+      s.fails[key] = (s.fails[key] || 0) + 1;
+      if (s.fails[key] >= 2) s.stuck.add(key);
+    });
+    if (s.stack.length >= 4) return;  // 深く下りすぎない
+    const onPath = new Set(s.stack.map(f => f.about));
+    const pending = q.pre.filter(p => {
+      const key = ck(q.subject, p);
+      return concepts.has(key) && !onPath.has(p) && !q.about.includes(p) && cstat(key) !== 'ok' && !s.passed.has(key) && !s.stuck.has(key);
+    });
+    if (pending.length) s.stack.push({ subject: q.subject, about: q.about[0], q, pending, tries: {} });
   }
 
   function renderQuiz() {
@@ -360,12 +559,14 @@
     setNav('home');
     const s = view.session, it = s.items[s.i], q = it.q;
     const answered = it.picked !== null;
-    const last = s.i === s.items.length - 1;
+    const total = s.auto ? s.target : s.items.length;
+    const last = s.i === total - 1;
     const pos = it.order.indexOf(q.answer) + 1;  // 正解が何番目に出ているか
 
     let h = '<div class="qmeta"><span class="where">' + esc(q.subject) + '・' + fmt(q.topic) + '</span>' +
-      '<span class="count">' + (s.i + 1) + ' / ' + s.items.length + '</span>' +
+      '<span class="count">' + (s.i + 1) + ' / ' + total + '</span>' +
       '<button class="link" data-act="quit">やめる</button></div>' +
+      (it.note ? '<p class="qnote">' + esc(it.note) + '</p>' : '') +
       '<div class="stmt">' + fmt(q.stmt) + '</div><ol class="choices">';
     it.order.forEach((ci, k) => {
       let cls = '', tag = '';
@@ -401,11 +602,16 @@
     if (it.picked !== null) return;
     it.picked = ci;
     record(it.q, ci === it.q.answer);
+    if (s.auto) autoAfter(s, it, ci === it.q.answer);
     renderQuiz();
   }
 
   function next() {
     const s = view.session;
+    if (s.auto && s.i === s.items.length - 1 && s.items.length < s.target) {
+      const nx = autoNext(s);
+      if (nx) s.items.push(nx);
+    }
     if (s.i < s.items.length - 1) { s.i++; renderQuiz(); window.scrollTo(0, 0); }
     else renderResult();
   }
@@ -420,7 +626,23 @@
     const wrong = done.filter(x => x.picked !== x.q.answer);
     const okN = done.length - wrong.length;
 
-    let h = '<h2>結果</h2><p class="score">' + done.length + '問中 <b>' + okN + '</b>問正解</p><p class="acts">' +
+    let h = '<h2>結果</h2><p class="score">' + done.length + '問中 <b>' + okN + '</b>問正解</p>';
+    if (s.auto) {
+      const touched = [...new Set(done.flatMap(x => x.q.about.map(name => ck(x.q.subject, name))))];
+      const weak = touched.filter(k => cstat(k) === 'weak').map(k => concepts.get(k)).filter(Boolean).sort((a, b) => a.order - b.order);
+      if (s.endedStuck) {
+        // つまずいた用語のうち、前提にほかのつまずいた用語がないもの（いちばん根もとの穴）を挙げる
+        const stuckC = [...s.stuck].map(k => concepts.get(k)).filter(Boolean);
+        const roots = stuckC.filter(c => !c.pre.some(p => s.stuck.has(ck(c.subject, p))));
+        const stuck = (roots.length ? roots : stuckC).sort((a, b) => a.order - b.order).map(c => '「' + fmt(c.name) + '」');
+        h += '<p class="weakline">' + stuck.join('') + 'で2回つまずきました。ほかに今出せる用語がないので、ここで区切ります。' +
+          'ノートや教科書で' + stuck.join('') + 'を見直してから、もう一度おまかせで始めてください。</p>';
+      }
+      h += '<p class="weakline">' + (weak.length
+        ? 'あやしい用語：' + weak.map(c => fmt(c.name)).join('、') + '（記録の画面で、用語ごとの状態を見られます）'
+        : 'この回に出た用語で、あやしいものはありません。') + '</p>';
+    }
+    h += '<p class="acts">' +
       (wrong.length ? '<button class="btn primary" data-act="retry">まちがえた' + wrong.length + '問をもう一度</button>' : '') +
       '<button class="btn' + (wrong.length ? '' : ' primary') + '" data-act="again">同じ範囲で続ける</button>' +
       '<button class="btn" data-act="home">範囲を選び直す</button></p>';
@@ -473,7 +695,7 @@
       case 'quit': renderResult(); break;
       case 'home': renderHome(); window.scrollTo(0, 0); break;
       case 'reset':
-        if (confirm('これまでの記録（解いた問題と正誤、日ごとの記録）をすべて消します。よろしいですか？')) { store.q = {}; store.d = {}; save(); rerender(); }
+        if (confirm('これまでの記録（解いた問題と正誤、日ごとの記録、用語ごとの状態）をすべて消します。よろしいですか？')) { store.q = {}; store.d = {}; store.k = {}; save(); rerender(); }
         break;
     }
   });

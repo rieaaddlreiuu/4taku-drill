@@ -79,6 +79,11 @@ table.scope{width:100%;border-collapse:collapse}
 .note{margin:8px 0 0;font-size:13px;color:var(--sub)}
 .stats th:nth-child(n+2),.stats td:nth-child(n+2),.days th:nth-child(n+2),.days td:nth-child(n+2){width:6.5em}
 
+.terms th:nth-child(n+2),.terms td:nth-child(n+2){width:7em}
+.terms th:nth-child(2),.terms td:nth-child(2){text-align:left;padding-left:16px;white-space:nowrap}
+.terms tr.st-weak td:first-child,.terms tr.st-weak td:nth-child(2){font-weight:700}
+.terms tr.st-new td{color:var(--sub)}
+
 /* 出題のしかた */
 .opt{display:grid;grid-template-columns:6em minmax(0,1fr);gap:10px 12px;align-items:center}
 .opt-l{font-size:14px;color:var(--sub)}
@@ -97,6 +102,8 @@ table.scope{width:100%;border-collapse:collapse}
 .qmeta{display:flex;align-items:baseline;gap:16px;padding:12px 0 10px;border-bottom:1px solid var(--line);font-size:14px;color:var(--sub)}
 .qmeta .where{flex:1;min-width:0}
 .qmeta .count{font-variant-numeric:tabular-nums;white-space:nowrap}
+.qnote{margin:12px 0 -8px;font-size:14px;color:var(--sub)}
+.weakline{margin:8px 0 0}
 .stmt{margin:20px 0;font-size:18px;line-height:1.85;overflow-wrap:anywhere}
 .choices{list-style:none;margin:0;padding:0;display:grid;gap:6px}
 .choice{display:grid;grid-template-columns:1.5em minmax(0,1fr) auto;align-items:baseline;gap:10px;width:100%;min-height:50px;padding:12px 16px;border:0;background:var(--fill);text-align:left;cursor:pointer;line-height:1.65;overflow-wrap:anywhere}
@@ -147,6 +154,8 @@ table.scope{width:100%;border-collapse:collapse}
   .stats th:nth-child(n+2),.stats td:nth-child(n+2){width:4.6em}
   .days th:nth-child(n+2),.days td:nth-child(n+2){width:3.8em}
   .days td:first-child{white-space:nowrap}
+  .terms th:nth-child(n+2),.terms td:nth-child(n+2){width:5.2em}
+  .terms th:nth-child(2),.terms td:nth-child(2){width:6.4em;padding-left:10px}
   .stats tr.topic td:first-child{padding-left:14px}
   .opt{grid-template-columns:1fr;gap:4px}
   .opt .seg{margin-bottom:10px}
