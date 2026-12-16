@@ -327,7 +327,7 @@
     const n = count ? Math.min(count, pool.length) : pool.length;
     const auto = store.s.mode === 'auto';
     const goText = !pool.length
-      ? (auto ? '範囲に、おまかせで出せる問題（用語の印が付いた問題）がありません。いまは代数学Ⅱだけです' : '対象の問題がありません')
+      ? (auto ? '範囲に、おまかせで出せる問題（用語の印が付いた問題）がありません' : '対象の問題がありません')
       : auto ? (count || pool.length) + '問。まちがえたら前提の用語へ下りて、わかるところから積み直します'
       : '対象の ' + pool.length + '問から ' + n + '問';
     h += '<p class="go"><button class="btn primary" data-act="start"' + (pool.length ? '' : ' disabled') + '>始める</button>' +
