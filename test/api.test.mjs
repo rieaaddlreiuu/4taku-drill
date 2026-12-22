@@ -92,6 +92,8 @@ test('知らない科目・知らない前提・おかしな値を弾く', async
   assert.equal(r.status, 400); assert.ok(r.data.subjects.includes(S));
   assert.equal((await post({ subject: S, text: q('前提', '扱う: 直和\n前提: 存在しない用語') })).status, 400);
   assert.equal((await post({ subject: S, text: q('扱う', '基礎: 試験の用語') + '\n' + q('同じ回の前提', '扱う: 直和\n前提: 試験の用語') })).status, 201);
+  assert.equal((await post({ subject: S, text: q('前に足した用語を使う', '扱う: 直和\n前提: 試験の用語') })).status, 201);
+  assert.equal((await post({ subject: 'constructor', text: q('科目名ではない') })).status, 400);
   const ok = await post({ subject: '試験の科目', newSubject: true, text: q('新しい科目') });
   assert.equal(ok.status, 201);
   for (const body of ['', '[', 'null', '1', '[]', { subject: S }, { text: q(1) }, { subject: 1, text: q(1) }, { subject: S, text: 1 }, { subject: S, topic: 1, text: q(1) },

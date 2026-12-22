@@ -32,6 +32,7 @@ python -m http.server 8765 --directory public
 | `public/questions/index.js` | 読み込む問題ファイルの一覧（ここに書いた順に科目が並ぶ） |
 | `public/questions/*.js` | 科目ごとの問題 |
 | `src/worker.js` | 外から問題を追加する窓口（`/api/questions`） |
+| `scripts/catalog.mjs` | 窓口が重複や用語名を調べるための一覧（`src/catalog.json`）を、デプロイのたびに問題ファイルから作る |
 | `test/api.test.mjs` | 窓口の試験 |
 | `wrangler.jsonc` | Cloudflare Workers の設定（`public/` の配信、追加した問題の保存場所、回数の制限） |
 

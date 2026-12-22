@@ -5,6 +5,7 @@
 // パスワードは Cloudflare のシークレット ADD_PASSWORD に入れる。コードや設定ファイルには書かない。
 import { DurableObject } from 'cloudflare:workers';
 import '../public/format.js';
+import catalog from './catalog.json';  // 問題ファイルにある科目・用語・問題の id（scripts/catalog.mjs が作る）
 
 const { parse, format } = globalThis.QuizFormat;
 
@@ -22,38 +23,51 @@ const fail = (status, error, more, headers) => json(status, { error, ...more }, 
 
 export default {
   async fetch(request, env) {
-    const { pathname } = new URL(request.url);
-    const m = pathname.match(/^\/api\/questions(?:\/([0-9a-z]{1,20}))?$/);
-    if (!m) return new Response('Not Found', { status: 404 });
-    const id = m[1];
-    const store = env.STORE.get(env.STORE.idFromName('main'), { locationHint: 'apac' });
-
-    if (request.method === 'GET' && !id) return json(200, { questions: await store.list() });
-
-    const adding = request.method === 'POST' && !id;
-    const removing = request.method === 'DELETE' && id;
-    if (!adding && !removing) return fail(405, 'この操作はできません', null, { Allow: id ? 'DELETE' : 'GET, POST' });
-
-    // ここから先は書き込みなので、パスワードを確かめる
-    const password = (env.ADD_PASSWORD || '').trim();
-    if (password.length < MIN_PASSWORD) return fail(503, '追加用のパスワードが、サーバーに設定されていません（' + MIN_PASSWORD + '文字以上が必要です）');
-    const { success } = await env.WRITE_LIMIT.limit({ key: request.headers.get('CF-Connecting-IP') || 'unknown' });
-    if (!success) return fail(429, '短い時間に試しすぎです。1分ほど待ってください', null, { 'Retry-After': '60' });
-    const given = (request.headers.get('Authorization') || '').match(/^Bearer +(.+)$/i);
-    if (!given || !(await same(given[1].trim(), password))) return fail(401, 'パスワードが違います', null, { 'WWW-Authenticate': 'Bearer' });
-
-    if (removing) return (await store.remove(id)) ? json(200, { removed: id }) : fail(404, '追加した問題の中に見つかりません');
-
-    if (+request.headers.get('Content-Length') > MAX_BODY) return fail(413, '一度に送れる大きさを超えています');
-    const raw = await request.arrayBuffer();
-    if (raw.byteLength > MAX_BODY) return fail(413, '一度に送れる大きさを超えています');
-    let body;
-    try { body = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(raw)); } catch (e) { return fail(400, 'JSON として読み取れません'); }
-    if (!body || typeof body !== 'object') return fail(400, 'JSON として読み取れません');
-    const { status, ...result } = await store.add({ subject: body.subject, topic: body.topic, text: body.text, newSubject: body.newSubject === true });
-    return json(status, result);
+    try {
+      return await handle(request, env);
+    } catch (e) {
+      console.error(e);
+      return fail(500, 'サーバーの中で失敗しました（' + String(e && e.message || e).slice(0, 150) + '）');
+    }
   },
 };
+
+async function handle(request, env) {
+  const { pathname } = new URL(request.url);
+  const m = pathname.match(/^\/api\/questions(?:\/([0-9a-z]{1,20}))?$/);
+  if (!m) return new Response('Not Found', { status: 404 });
+  const id = m[1];
+  // 保存場所に頼む。デプロイの直後などに切れたときは、つなぎ直して一度だけやり直す（どの操作も、2回届いても結果は同じ）
+  const connect = () => env.STORE.get(env.STORE.idFromName('main'), { locationHint: 'apac' });
+  const store = async run => {
+    try { return await run(connect()); } catch (e) { if (!e.retryable || e.overloaded) throw e; return run(connect()); }
+  };
+
+  if (request.method === 'GET' && !id) return json(200, { questions: await store(s => s.list()) });
+
+  const adding = request.method === 'POST' && !id;
+  const removing = request.method === 'DELETE' && id;
+  if (!adding && !removing) return fail(405, 'この操作はできません', null, { Allow: id ? 'DELETE' : 'GET, POST' });
+
+  // ここから先は書き込みなので、パスワードを確かめる
+  const password = (env.ADD_PASSWORD || '').trim();
+  if (password.length < MIN_PASSWORD) return fail(503, '追加用のパスワードが、サーバーに設定されていません（' + MIN_PASSWORD + '文字以上が必要です）');
+  const { success } = await env.WRITE_LIMIT.limit({ key: request.headers.get('CF-Connecting-IP') || 'unknown' });
+  if (!success) return fail(429, '短い時間に試しすぎです。1分ほど待ってください', null, { 'Retry-After': '60' });
+  const given = (request.headers.get('Authorization') || '').match(/^Bearer +(.+)$/i);
+  if (!given || !(await same(given[1].trim(), password))) return fail(401, 'パスワードが違います', null, { 'WWW-Authenticate': 'Bearer' });
+
+  if (removing) return (await store(s => s.remove(id))) ? json(200, { removed: id }) : fail(404, '追加した問題の中に見つかりません');
+
+  if (+request.headers.get('Content-Length') > MAX_BODY) return fail(413, '一度に送れる大きさを超えています');
+  const raw = await request.arrayBuffer();
+  if (raw.byteLength > MAX_BODY) return fail(413, '一度に送れる大きさを超えています');
+  let body;
+  try { body = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(raw)); } catch (e) { return fail(400, 'JSON として読み取れません'); }
+  if (!body || typeof body !== 'object') return fail(400, 'JSON として読み取れません');
+  const { status, ...result } = await store(s => s.add({ subject: body.subject, topic: body.topic, text: body.text, newSubject: body.newSubject === true }));
+  return json(status, result);
+}
 
 // 文字列が同じかを、どこまで合っていたかが時間からわからない方法で比べる
 async function same(a, b) {
@@ -81,7 +95,7 @@ export class QuestionStore extends DurableObject {
   }
 
   // 1つでもまちがいがあれば、何も追加しない。すでにある問題は数に入れずにとばす（同じ内容を送り直しても増えない）
-  async add({ subject, topic, text, newSubject }) {
+  add({ subject, topic, text, newSubject }) {
     const no = (error, more) => ({ status: 400, error, ...more });
     if (typeof subject !== 'string' || typeof text !== 'string' || (topic != null && typeof topic !== 'string')) return no('subject（科目名）と text（問題）を文字列で送ってください');
     subject = subject.trim();
@@ -95,40 +109,26 @@ export class QuestionStore extends DurableObject {
     if (!questions.length) return no('問題がありません（Q. で始まる行から書いてください）');
     if (questions.length > MAX_PER_REQUEST) return no('一度に追加できるのは ' + MAX_PER_REQUEST + '問までです');
 
-    const base = await this.catalog();
-    const mine = this.list().map(r => parse(r.subject, r.text, r.topic).questions[0]);
-    const known = base.concat(mine);
-    const subjects = [...new Set(known.map(q => q.subject))];
+    const base = Object.hasOwn(catalog, subject) ? catalog[subject] : null;
+    const subjects = [...new Set(Object.keys(catalog).concat(this.sql.exec('SELECT DISTINCT subject FROM questions').toArray().map(r => r.subject)))];
     if (!subjects.includes(subject) && !newSubject) return no('「' + subject + '」という科目はありません。新しい科目として足すなら newSubject を true にしてください', { subjects });
 
     // 前提の用語は、同じ科目のどこか（今回送った分も含む）で扱われていないといけない
-    const terms = new Set(known.concat(questions).filter(q => q.subject === subject).flatMap(q => q.about));
+    const terms = new Set((base ? base.terms : []).concat(questions.flatMap(q => q.about)));
+    for (const { text: t } of this.sql.exec('SELECT text FROM questions WHERE subject = ?', subject)) {
+      const m = t.match(/^(?:扱う|基礎): (.+)$/m);
+      if (m) m[1].split(', ').forEach(x => terms.add(x));
+    }
     const lost = questions.flatMap(q => q.pre.filter(p => !terms.has(p)).map(p => ({ line: q.i + 1, message: '前提「' + p + '」を扱う問題がありません。用語名をそろえてください（Q. ' + q.head + '…）' })));
     if (lost.length) return no('前提の用語が見つかりません', { errors: lost });
 
-    const have = new Set(known.map(q => q.id));
-    const fresh = questions.filter(q => !have.has(q.id) && have.add(q.id));
-    if (mine.length + fresh.length > MAX_TOTAL) return no('追加できる問題の合計（' + MAX_TOTAL + '問）を超えます');
+    const have = new Set(base ? base.ids : []);
+    const fresh = questions.filter(q => !have.has(q.id) && have.add(q.id) && !this.sql.exec('SELECT 1 FROM questions WHERE id = ?', q.id).toArray().length);
+    if (this.sql.exec('SELECT COUNT(*) AS n FROM questions').one().n + fresh.length > MAX_TOTAL) return no('追加できる問題の合計（' + MAX_TOTAL + '問）を超えます');
     const now = Date.now();
     this.ctx.storage.transactionSync(() => {
       for (const q of fresh) this.sql.exec('INSERT INTO questions (id, subject, topic, text, created_at) VALUES (?, ?, ?, ?, ?)', q.id, q.subject, q.topic, format(q), now);
     });
     return { status: fresh.length ? 201 : 200, added: fresh.map(q => q.id), skipped: questions.length - fresh.length };
-  }
-
-  // public/questions/ にある問題。デプロイし直すまで変わらないので、一度読んだら覚えておく
-  catalog() {
-    return this._catalog ||= this.readCatalog().catch(e => { this._catalog = null; throw e; });
-  }
-  async readCatalog() {
-    const read = async file => {
-      const r = await this.env.ASSETS.fetch('https://assets.local/questions/' + file);
-      if (!r.ok) throw new Error('questions/' + file + ' を読めません');
-      return r.text();
-    };
-    const list = (await read('index.js')).replace(/\/\/.*$/gm, '').match(/QUIZ\.files\(\[([\s\S]*?)\]\)/);
-    const files = [...list[1].matchAll(/["']([^"']+)["']/g)].map(x => x[1]);
-    const texts = await Promise.all(files.map(read));
-    return texts.flatMap(t => [...t.matchAll(/QUIZ\.add\(\s*"([^"]+)"\s*,\s*String\.raw`([^`]*)`/g)].flatMap(x => parse(x[1].trim(), x[2]).questions));
   }
 }

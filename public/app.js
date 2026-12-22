@@ -477,8 +477,8 @@
     let r, d;
     try {
       r = await fetch('api/questions' + path, { method, headers: { Authorization: 'Bearer ' + password, 'Content-Type': 'application/json' }, body: body && JSON.stringify(body), signal: AbortSignal.timeout(15000) });
-      d = await r.json();
     } catch (e) { throw '返事がありませんでした。もう一度送ってください（届いていても、同じ問題は増えません）'; }
+    try { d = await r.json(); } catch (e) { throw 'サーバーの中で失敗しました（番号 ' + r.status + '）。書いた問題は残っています'; }
     if (r.status === 401) lsSet(PW_KEY, null);
     if (!r.ok) throw d.error + (d.errors ? '（' + d.errors.map(x => x.line + '行目：' + x.message).join('、') + '）' : '');
     lsSet(PW_KEY, $id('a-keep').checked ? password : null);
