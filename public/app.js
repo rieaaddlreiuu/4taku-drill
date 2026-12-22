@@ -80,12 +80,17 @@
   // サーバーに追加された問題を取ってくる。ファイルを直接開いたときや、つながらないときは、手元の問題だけで動く
   async function loadAdded() {
     if (location.protocol === 'file:') return;
-    try {
-      const r = await fetch('api/questions', { cache: 'no-store' });
-      if (!r.ok) return;
-      added = (await r.json()).questions;
-      canAdd = addedChanged = true;
-    } catch (e) { return; }
+    let list = null;
+    for (let i = 0; i < 2 && !list; i++) {
+      try {
+        const r = await fetch('api/questions', { cache: 'no-store', signal: AbortSignal.timeout(8000) });
+        if (!r.ok) return;
+        list = (await r.json()).questions;
+      } catch (e) { /* 返事がないときは、もう一度だけ試す */ }
+    }
+    if (!list) return;
+    added = list;
+    canAdd = addedChanged = true;
     if (view.name === 'home' || view.name === 'stats') rerender();
     openFromHash();
   }
@@ -471,9 +476,9 @@
     if (!/^[\x20-\x7e]+$/.test(password)) throw 'パスワードは半角の英数字と記号です';
     let r, d;
     try {
-      r = await fetch('api/questions' + path, { method, headers: { Authorization: 'Bearer ' + password, 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) });
+      r = await fetch('api/questions' + path, { method, headers: { Authorization: 'Bearer ' + password, 'Content-Type': 'application/json' }, body: body && JSON.stringify(body), signal: AbortSignal.timeout(15000) });
       d = await r.json();
-    } catch (e) { throw '送れませんでした。通信できる場所で、もう一度試してください'; }
+    } catch (e) { throw '返事がありませんでした。もう一度送ってください（届いていても、同じ問題は増えません）'; }
     if (r.status === 401) lsSet(PW_KEY, null);
     if (!r.ok) throw d.error + (d.errors ? '（' + d.errors.map(x => x.line + '行目：' + x.message).join('、') + '）' : '');
     lsSet(PW_KEY, $id('a-keep').checked ? password : null);
@@ -491,7 +496,7 @@
       draft = { subject: body.subject, newSubject: '', topic: body.topic, newTopic: '', text: '' };
       lsSet(DRAFT_KEY, null);
       await loadAdded();
-      if (view.name === 'add') renderAdd(d.added.length + '問を追加しました');
+      if (view.name === 'add') renderAdd(d.added.length ? d.added.length + '問を追加しました' : 'すでに追加されていました');
     } catch (e) {
       if (view.name === 'add') { updatePreview(); $id('a-msg').textContent = String(e); }
     }
