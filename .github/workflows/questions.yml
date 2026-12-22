@@ -1,0 +1,63 @@
+# 問題ファイル（public/questions/）の検査と、問題を足しただけの PR の自動マージ。
+# - PR と main への push のたびに scripts/check.mjs で問題ファイルを調べる（まちがいがあれば失敗する）。
+# - PR が「public/questions/ の .js だけを変え、今ある問題を1つも変えず・消さずに足しただけ」で、
+#   検査が通り、下書きでなく、このリポジトリの中のブランチから main へのものなら、自動で squash マージする。
+#   マージで main が変わると、Cloudflare Workers Builds が自動でデプロイする。
+# - コードや設定を変える PR、今ある問題を書きかえる PR は、自動ではマージしない（人が見てマージする）。
+name: 問題ファイルの検査
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: questions-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      automerge: ${{ steps.base.outputs.automerge }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: 問題ファイルを調べる
+        if: github.event_name == 'push'
+        run: node scripts/check.mjs
+      - name: 問題ファイルを調べ、問題を足しただけかを確かめる
+        id: base
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: node scripts/check.mjs --base "origin/$BASE_REF"
+
+  automerge:
+    needs: check
+    if: >-
+      github.event_name == 'pull_request' &&
+      needs.check.outputs.automerge == 'true' &&
+      github.event.pull_request.draft == false &&
+      github.event.pull_request.base.ref == 'main' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: マージする
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: gh pr merge "$PR" --repo "$REPO" --squash --match-head-commit "$SHA"
