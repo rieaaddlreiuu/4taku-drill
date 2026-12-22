@@ -100,6 +100,7 @@ curl -X POST https://4taku-drill.iise2xqyz.com/api/questions \
 Cloudflare のシークレット `ADD_PASSWORD` に入れます。コードや設定ファイルには書きません。設定するまで、または16文字より短いあいだは、足すことも消すこともできません。
 
 - 決める・変える：Cloudflare の画面で Workers & Pages → `4taku-drill` → Settings → Variables and Secrets → Add → 種類を Secret、名前を `ADD_PASSWORD` にして保存する。使えるのは半角の英数字と記号です。ほかで使っていない、長くて推測できないものにします。
+- 種類は必ず Secret にします。Text で登録すると、値が画面にそのまま表示されるうえ、次に push したときに消えて、窓口が閉じます。
 - パスワードを知っている人は、だれでも足したり消したりできます。もれたと思ったら、同じ場所で新しいものに変えます（古いものはすぐ使えなくなります）。
 
 ### 手元で試す
