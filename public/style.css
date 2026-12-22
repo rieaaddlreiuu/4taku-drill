@@ -136,6 +136,21 @@ table.scope{width:100%;border-collapse:collapse}
 .review .ans.ok span{font-weight:700}
 .review .expl{font-size:15px;color:var(--ink);margin-top:8px}
 
+/* 問題の追加 */
+.fields{align-items:start;margin:0 0 4px}
+.fields .opt-l{padding-top:8px}
+.fields select,.fields input[type=text],.fields input[type=password],.fields textarea{display:block;width:100%;min-height:42px;margin:0 0 6px;padding:8px 10px;border:1px solid var(--fill-3);border-radius:0;background:var(--bg);color:var(--ink);font:inherit;font-size:16px}
+.fields textarea{resize:vertical;line-height:1.6}
+.fields select:focus-visible,.fields input:focus-visible,.fields textarea:focus-visible{outline:2px solid var(--accent);outline-offset:-1px}
+.check{display:inline-flex;align-items:center;gap:8px;font-size:14px;cursor:pointer}
+.check input{flex:none;width:18px;height:18px;margin:0;accent-color:var(--accent)}
+.under{margin:0;font-size:14px}
+.cands{list-style:none;margin:0;padding:0;font-size:15px;overflow-wrap:anywhere}
+.cands li{padding:4px 10px;margin:0 0 3px;background:var(--fill);border:0}
+.cands li.ok{background:var(--accent);color:var(--on-accent)}
+.cands .tag{margin-left:10px;font-size:13px;font-weight:700}
+.review .cands+.where,.review .expl+.where{margin-top:6px}
+
 /* キー操作の案内は、キーボードのない端末では出さない */
 @media (hover:none) and (pointer:coarse){
   .key{display:none}

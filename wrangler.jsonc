@@ -2,10 +2,20 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "4taku-drill",
   "compatibility_date": "2026-12-01",
-  // 静的なファイルだけのサイトなので、Worker のスクリプトは使わず public/ をそのまま配信する
+  // public/ はそのまま配信する。public/ にないパス（/api/questions）だけが src/worker.js に届く
+  "main": "./src/worker.js",
   "assets": {
-    "directory": "./public"
+    "directory": "./public",
+    "binding": "ASSETS"
   },
+  // 外から追加された問題の保存場所
+  "durable_objects": {
+    "bindings": [{ "name": "STORE", "class_name": "QuestionStore" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["QuestionStore"] }],
+  // 追加・削除は、同じ相手から1分に20回まで（パスワードの総当たりを防ぐ）
+  "ratelimits": [{ "name": "WRITE_LIMIT", "namespace_id": "4001", "simple": { "limit": 20, "period": 60 } }],
+  // 追加用のパスワード ADD_PASSWORD は、ここには書かずに Cloudflare の画面でシークレットとして登録する
   // 公開先（iise2xqyz.com は Cloudflare で DNS を管理しているゾーン。デプロイ時に DNS レコードと証明書が自動で作られる）
   "routes": [
     { "pattern": "4taku-drill.iise2xqyz.com", "custom_domain": true }

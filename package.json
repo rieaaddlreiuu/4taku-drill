@@ -4,6 +4,7 @@
   "description": "期末試験の知識を固めるための4択問題サイト",
   "scripts": {
     "dev": "wrangler dev",
+    "test": "node --test",
     "deploy": "wrangler deploy"
   },
   "devDependencies": {

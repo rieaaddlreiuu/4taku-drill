@@ -12,6 +12,9 @@
   let subjects = [];      // [{name, topics:[{name, key, qs}]}]
   let concepts = new Map(); // 用語 { key, subject, name, qs, pre, order }（キーは「科目\u0001用語」）
   let parseErrors = [];
+  let added = [];         // サーバーに追加した問題 {id, subject, topic, text}（追加の窓口がない場所では空のまま）
+  let addedChanged = false;  // added を取ってきたが、まだ Q に入れていない
+  let canAdd = false;        // 追加の窓口につながっている
 
   const $app = document.getElementById('app');
   const store = loadStore();
@@ -64,61 +67,53 @@
         loadErrors.push(name + ' から問題を読み取れませんでした（文中にバッククォート ` や ${ がないか、QUIZ.add の形が崩れていないか確かめてください）');
       }
     }
+    addedChanged = false;
     parseAll();
     renderHome();
+    openFromHash();
+  }
+  // アドレスの最後に #add を付けて開くと、追加の画面から始める（窓口とつながってから切り替える）
+  function openFromHash() {
+    if (canAdd && view.name === 'home' && location.hash === '#add') renderAdd();
+  }
+
+  // サーバーに追加された問題を取ってくる。ファイルを直接開いたときや、つながらないときは、手元の問題だけで動く
+  async function loadAdded() {
+    if (location.protocol === 'file:') return;
+    try {
+      const r = await fetch('api/questions', { cache: 'no-store' });
+      if (!r.ok) return;
+      added = (await r.json()).questions;
+      canAdd = addedChanged = true;
+    } catch (e) { return; }
+    if (view.name === 'home' || view.name === 'stats') rerender();
+    openFromHash();
+  }
+  // 解いている途中に問題が入れ替わらないよう、画面を描き直すときにまとめて取り込む
+  function mergeAdded() {
+    if (!addedChanged) return;
+    addedChanged = false;
+    parseAll();
   }
 
   function parseAll() {
     Q = []; parseErrors = [];
     const seen = new Set();
-    for (const src of sources) {
-      const lines = src.text.split(/\r?\n/);
+    // サーバーに追加した問題は、問題ファイルのあとに続ける
+    const all = sources.concat(added.map(a => ({ subject: a.subject, topic: a.topic, text: a.text, file: '追加した問題', line: null, added: true })));
+    for (const src of all) {
       const where = i => src.file + (src.line != null ? ' ' + (src.line + i) + '行目' : '');
-      let topic = 'その他';
-      let cur = null;
-
-      const finish = () => {
-        if (!cur) return;
-        const q = cur; cur = null;
-        const head = q.stmt.join(' ').slice(0, 24);
-        const bad = msg => { parseErrors.push(where(q.i) + '：' + msg + '（Q. ' + head + '…）'); };
-        const nOk = q.choices.filter(c => c.ok).length;
-        if (!q.stmt.length) return bad('問題文が空です');
-        if (q.choices.length < 2) return bad('選択肢が2つ以上ありません');
-        if (q.choices.length > 6) return bad('選択肢が7つ以上あります');
-        if (nOk === 0) return bad('正解（* で始まる行）がありません');
-        if (nOk > 1) return bad('正解（* で始まる行）が2つ以上あります');
-        if (new Set(q.choices.map(c => c.text)).size !== q.choices.length) return bad('同じ選択肢が2つあります');
-        const stmt = q.stmt.join('\n');
-        const answer = q.choices.findIndex(c => c.ok);
-        const id = hash(src.subject + '\u0001' + stmt + '\u0001' + q.choices[answer].text);
-        if (seen.has(id)) return bad('同じ問題がすでにあります');
-        seen.add(id);
-        Q.push({ id, subject: src.subject, topic: q.topic, stmt, choices: q.choices.map(c => c.text), answer, expl: q.expl.join('\n'),
-          about: q.about, pre: q.pre, basic: !!q.basic, where: where(q.i), head });
-      };
-
-      lines.forEach((raw, i) => {
-        const t = raw.trim();
-        if (!t || t.startsWith('//')) return;
-        let m;
-        if ((m = t.match(/^##\s+(.+)$/))) { finish(); topic = m[1].trim(); return; }
-        if ((m = t.match(/^Q[.．:：]\s*(.*)$/))) { finish(); cur = { i, topic, stmt: m[1] ? [m[1]] : [], choices: [], expl: [], about: [], pre: [] }; return; }
-        if (!cur) { parseErrors.push(where(i) + '：問題（Q. で始まる行）より前にある行です「' + t.slice(0, 20) + '」'); return; }
-        // 扱う: その問題が確かめる用語 / 基礎: 扱うと同じで、その用語だけを確かめる易しい問題 / 前提: 解くのに要る用語（おまかせの出題で使う）
-        if ((m = t.match(/^(扱う|基礎|前提)\s*[:：]\s*(.*)$/))) {
-          const names = m[2].split(/\s*[,、，]\s*/).map(x => x.trim()).filter(Boolean);
-          (m[1] === '前提' ? cur.pre : cur.about).push(...names);
-          if (m[1] === '基礎') cur.basic = true;
-          return;
+      const r = QuizFormat.parse(src.subject, src.text, src.topic);
+      r.errors.forEach(e => parseErrors.push(where(e.i) + '：' + e.msg));
+      for (const q of r.questions) {
+        if (seen.has(q.id)) {
+          if (!src.added) parseErrors.push(where(q.i) + '：同じ問題がすでにあります（Q. ' + q.head + '…）');
+          continue;
         }
-        if ((m = t.match(/^([*\-])\s+(.+)$/)) && !cur.expl.length) { cur.choices.push({ ok: m[1] === '*', text: m[2].trim() }); return; }
-        if ((m = t.match(/^>\s?(.*)$/))) { cur.expl.push(m[1]); return; }
-        if (cur.expl.length) { cur.expl.push(t); return; }
-        if (!cur.choices.length) { cur.stmt.push(t); return; }
-        parseErrors.push(where(i) + '：選択肢のあとに、* - > のどれでも始まらない行があります「' + t.slice(0, 20) + '」');
-      });
-      finish();
+        seen.add(q.id);
+        q.where = where(q.i);
+        Q.push(q);
+      }
     }
 
     // 科目・単元ごとにまとめる（出てきた順）
@@ -154,18 +149,6 @@
   }
 
   const ck = (subject, name) => subject + '\u0001' + name;
-
-  function hash(str) {  // cyrb53
-    let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
-    for (let i = 0; i < str.length; i++) {
-      const ch = str.charCodeAt(i);
-      h1 = Math.imul(h1 ^ ch, 2654435761);
-      h2 = Math.imul(h2 ^ ch, 1597334677);
-    }
-    h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
-    h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
-    return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
-  }
 
   // ---------- 記録 ----------
   function loadStore() {
@@ -273,6 +256,7 @@
   function renderHome() {
     view.name = 'home';
     setNav('home');
+    mergeAdded();
     const off = new Set(store.s.off);
     const open = new Set(store.s.open);
     const errs = loadErrors.concat(parseErrors);
@@ -332,6 +316,7 @@
       : '対象の ' + pool.length + '問から ' + n + '問';
     h += '<p class="go"><button class="btn primary" data-act="start"' + (pool.length ? '' : ' disabled') + '>始める</button>' +
       '<span class="sub">' + goText + '</span></p>';
+    if (canAdd) h += '<p class="foot"><button class="link" data-act="add">問題を追加する</button></p>';
 
     $app.innerHTML = h;
     $app.querySelectorAll('input[data-mixed]').forEach(el => { el.indeterminate = true; });
@@ -341,6 +326,7 @@
   function renderStats() {
     view.name = 'stats';
     setNav('stats');
+    mergeAdded();
     const open = new Set(store.s.open);
     const tot = stats(Q);
     let h = '<h2>全体</h2><p class="summary">';
@@ -388,6 +374,159 @@
     if (tot.n) h += '<p class="foot"><button class="link" data-act="reset">記録を消す</button></p>';
     $app.innerHTML = h;
   }
+
+  // ---------- 問題の追加 ----------
+  const DRAFT_KEY = '4taku-drill:draft';  // 書きかけの問題
+  const PW_KEY = '4taku-drill:pw';        // 「この端末に保存する」を選んだときだけ入れる
+  const lsGet = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+  const lsSet = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { /* 保存できない環境 */ } };
+  const $id = x => document.getElementById(x);
+  const SAMPLE = 'Q. 問題文\n* 正解\n- 誤り1\n- 誤り2\n- 誤り3\n> 解説\n扱う: \n前提: \n';
+  let draft = null;
+  let password = '';
+
+  function renderAdd(message) {
+    view.name = 'add';
+    setNav('add');
+    mergeAdded();
+    if (!draft) {
+      try { draft = JSON.parse(lsGet(DRAFT_KEY)); } catch (e) { /* 壊れていたら作り直す */ }
+      draft = Object.assign({ subject: subjects.length ? subjects[0].name : '', newSubject: '', topic: '', newTopic: '', text: '' }, draft);
+    }
+    // 選んでいた科目がなくなっていたら、新しい科目として続ける
+    if (draft.subject && !subjects.some(s => s.name === draft.subject)) { draft.newSubject = draft.subject; draft.subject = ''; }
+    const saved = lsGet(PW_KEY);
+    const opt = (v, label, on) => '<option value="' + esc(v) + '"' + (on ? ' selected' : '') + '>' + esc(label) + '</option>';
+    $app.innerHTML = '<h2>問題を追加</h2><form id="addform">' +
+      '<div class="opt fields"><label class="opt-l" for="a-subject">科目</label><div><select id="a-subject">' +
+      subjects.map(s => opt(s.name, s.name, s.name === draft.subject)).join('') + opt('', '新しい科目', !draft.subject) + '</select>' +
+      '<input id="a-newsubject" type="text" maxlength="40" placeholder="科目名" aria-label="新しい科目名" value="' + esc(draft.newSubject) + '"></div>' +
+      '<label class="opt-l" for="a-topic">単元</label><div><select id="a-topic"></select>' +
+      '<input id="a-newtopic" type="text" maxlength="60" placeholder="単元名" aria-label="新しい単元名" value="' + esc(draft.newTopic) + '"></div>' +
+      '<label class="opt-l" for="a-text">問題</label><div><textarea id="a-text" rows="12" spellcheck="false" autocapitalize="off">' + esc(draft.text) + '</textarea>' +
+      '<div class="tools under"><button type="button" class="link" data-act="sample">ひな形を入れる</button></div></div></div>' +
+      '<div id="a-preview"></div>' +
+      '<div class="opt fields"><label class="opt-l" for="a-pw">パスワード</label><div><input type="text" name="username" autocomplete="username" value="4taku-drill" hidden>' +
+      '<input id="a-pw" type="password" autocomplete="current-password" value="' + esc(password || saved || '') + '">' +
+      '<label class="check"><input id="a-keep" type="checkbox"' + (saved ? ' checked' : '') + '>この端末に保存する</label></div></div>' +
+      '<p class="go"><button class="btn primary" id="a-send">追加する</button><span class="sub" id="a-msg" role="status">' + esc(message || '') + '</span></p></form>' +
+      '<h2>追加した問題（' + added.length + '）</h2>' +
+      (added.length ? '<ol class="review">' + added.slice().reverse().map(a => {
+        const q = QuizFormat.parse(a.subject, a.text, a.topic).questions[0];
+        return q ? '<li><p class="where">' + esc(q.subject) + '・' + fmt(q.topic) + '</p>' + cardBody(q) +
+          '<p class="under"><button type="button" class="link" data-remove="' + esc(a.id) + '">この問題を消す</button></p></li>' : '';
+      }).join('') + '</ol>' : '<p class="sub">まだありません。</p>');
+    fillTopics();
+    updatePreview();
+  }
+
+  function cardBody(q) {
+    return '<div class="stmt-s">' + fmt(q.stmt) + '</div><ul class="cands">' +
+      q.choices.map((c, i) => '<li' + (i === q.answer ? ' class="ok"' : '') + '>' + fmt(c) + (i === q.answer ? '<span class="tag">正解</span>' : '') + '</li>').join('') + '</ul>' +
+      (q.expl ? '<div class="expl">' + fmt(q.expl) + '</div>' : '') +
+      (q.about.length ? '<p class="where">' + (q.basic ? '基礎：' : '扱う：') + fmt(q.about.join('、')) + (q.pre.length ? '　前提：' + fmt(q.pre.join('、')) : '') + '</p>'
+        : '<p class="where">「扱う:」がないので、おまかせには出ません</p>');
+  }
+
+  function fillTopics() {
+    const s = subjects.find(x => x.name === draft.subject);
+    const names = s ? s.topics.map(t => t.name) : [];
+    if (names.length && !draft.newTopic && !names.includes(draft.topic)) draft.topic = names[0];
+    if (!names.length) draft.topic = '';
+    $id('a-topic').innerHTML = names.map(n => '<option value="' + esc(n) + '">' + fmt(n).replace(/<[^>]*>/g, '') + '</option>').join('') + '<option value="">新しい単元</option>';
+    $id('a-topic').value = draft.topic;
+    $id('a-newsubject').hidden = !!draft.subject;
+    $id('a-newtopic').hidden = !!draft.topic;
+  }
+
+  // 書いた内容を読み取って、まちがいと出来上がりを見せる。送ってよいときだけ { subject, topic, text, newSubject } を返す
+  function updatePreview() {
+    const subject = (draft.subject || draft.newSubject).trim(), topic = (draft.topic || draft.newTopic).trim();
+    const r = QuizFormat.parse(subject, draft.text, topic);
+    const errs = r.errors.slice();
+    const terms = new Set(r.questions.flatMap(q => q.about));
+    r.questions.forEach(q => q.pre.forEach(p => {
+      if (!terms.has(p) && !concepts.has(ck(subject, p))) errs.push({ i: q.i, msg: '前提「' + p + '」を扱う問題が、この科目にありません（Q. ' + q.head + '…）' });
+    }));
+    const have = new Set(Q.map(q => q.id));
+    const fresh = r.questions.filter(q => !have.has(q.id) && have.add(q.id));
+    const dup = r.questions.length - fresh.length;
+    let h = '';
+    if (draft.text.trim()) {
+      if (errs.length) h += '<section class="notice"><h2>直すところがあります</h2><ul>' + errs.map(e => '<li>' + (e.i + 1) + '行目：' + esc(e.msg) + '</li>').join('') + '</ul></section>';
+      h += '<h2>読み取った問題（' + r.questions.length + '）</h2>' + (dup ? '<p class="sub">このうち ' + dup + '問はすでにあるので、追加されません。</p>' : '') +
+        '<ol class="review">' + r.questions.map(q => '<li><p class="where">' + (q.i + 1) + '行目　' + fmt(q.topic) + '</p>' + cardBody(q) + '</li>').join('') + '</ol>';
+    }
+    $id('a-preview').innerHTML = h;
+    const ok = !!subject && !errs.length && fresh.length > 0;
+    $id('a-send').disabled = !ok;
+    $id('a-send').textContent = ok ? fresh.length + '問を追加する' : '追加する';
+    return ok ? { subject, topic, text: draft.text, newSubject: !subjects.some(s => s.name === subject) } : null;
+  }
+
+  // パスワードをつけて窓口に送る。うまくいけば返事の中身を、だめなら理由の文を throw する
+  async function send(method, path, body) {
+    password = $id('a-pw').value.trim();
+    if (!password) { $id('a-pw').focus(); throw 'パスワードを入れてください'; }
+    if (!/^[\x20-\x7e]+$/.test(password)) throw 'パスワードは半角の英数字と記号です';
+    let r, d;
+    try {
+      r = await fetch('api/questions' + path, { method, headers: { Authorization: 'Bearer ' + password, 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) });
+      d = await r.json();
+    } catch (e) { throw '送れませんでした。通信できる場所で、もう一度試してください'; }
+    if (r.status === 401) lsSet(PW_KEY, null);
+    if (!r.ok) throw d.error + (d.errors ? '（' + d.errors.map(x => x.line + '行目：' + x.message).join('、') + '）' : '');
+    lsSet(PW_KEY, $id('a-keep').checked ? password : null);
+    return d;
+  }
+
+  async function submitAdd() {
+    const body = updatePreview();
+    if (!body || $app.dataset.busy) return;
+    $app.dataset.busy = '1';
+    $id('a-send').disabled = true;
+    $id('a-msg').textContent = '送っています…';
+    try {
+      const d = await send('POST', '', body);
+      draft = { subject: body.subject, newSubject: '', topic: body.topic, newTopic: '', text: '' };
+      lsSet(DRAFT_KEY, null);
+      await loadAdded();
+      if (view.name === 'add') renderAdd(d.added.length + '問を追加しました');
+    } catch (e) {
+      if (view.name === 'add') { updatePreview(); $id('a-msg').textContent = String(e); }
+    }
+    delete $app.dataset.busy;
+  }
+
+  async function removeAdded(id) {
+    if ($app.dataset.busy || !confirm('この問題を、サイトから消します。元に戻せません。よろしいですか？')) return;
+    $app.dataset.busy = '1';
+    try {
+      await send('DELETE', '/' + id);
+      await loadAdded();
+      if (view.name === 'add') renderAdd('1問を消しました');
+    } catch (e) {
+      if (view.name === 'add') { $id('a-msg').textContent = String(e); $id('a-msg').scrollIntoView({ block: 'center' }); }
+    }
+    delete $app.dataset.busy;
+  }
+
+  $app.addEventListener('input', e => {
+    if (view.name !== 'add') return;
+    const v = e.target.value;
+    switch (e.target.id) {
+      case 'a-subject': draft.subject = v; draft.topic = draft.newTopic = ''; $id('a-newtopic').value = ''; fillTopics(); break;
+      case 'a-newsubject': draft.newSubject = v; break;
+      case 'a-topic': draft.topic = v; if (v) draft.newTopic = $id('a-newtopic').value = ''; $id('a-newtopic').hidden = !!v; break;
+      case 'a-newtopic': draft.newTopic = v; break;
+      case 'a-text': draft.text = v; break;
+      default: return;
+    }
+    $id('a-msg').textContent = '';
+    lsSet(DRAFT_KEY, JSON.stringify(draft));
+    updatePreview();
+  });
+  $app.addEventListener('submit', e => { e.preventDefault(); if (e.target.id === 'addform') submitAdd(); });
 
   function setNav(name) {
     document.querySelectorAll('.nav a').forEach(a => {
@@ -677,6 +816,7 @@
     const b = e.target.closest('button');
     if (!b || b.disabled) return;
     if (b.dataset.pick != null) { pick(+b.dataset.pick); return; }
+    if (b.dataset.remove != null) { removeAdded(b.dataset.remove); return; }
     if (b.dataset.toggle != null) {
       const name = subjects[+b.dataset.toggle].name;
       const open = new Set(store.s.open);
@@ -694,6 +834,14 @@
       case 'next': next(); break;
       case 'quit': renderResult(); break;
       case 'home': renderHome(); window.scrollTo(0, 0); break;
+      case 'add': renderAdd(); window.scrollTo(0, 0); break;
+      case 'sample': {
+        const t = $id('a-text');
+        t.value = (t.value.trim() ? t.value.replace(/\s*$/, '\n\n') : '') + SAMPLE;
+        t.dispatchEvent(new Event('input', { bubbles: true }));
+        t.focus();
+        break;
+      }
       case 'reset':
         if (confirm('これまでの記録（解いた問題と正誤、日ごとの記録、用語ごとの状態）をすべて消します。よろしいですか？')) { store.q = {}; store.d = {}; store.k = {}; save(); rerender(); }
         break;
@@ -724,6 +872,8 @@
   });
   darkQuery.addEventListener('change', () => { if (!store.s.theme) applyTheme(); });
   applyTheme();
+
+  loadAdded();
 
   document.addEventListener('keydown', e => {
     if (view.name !== 'quiz' || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;

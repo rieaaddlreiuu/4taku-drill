@@ -2,7 +2,7 @@
 
 **https://4taku-drill.iise2xqyz.com**
 
-後期期末試験（2027年2月）の7科目について、4択問題を続けて解いて知識を固めるためのサイトです。ブラウザだけで動き、サーバー側の処理はありません。
+後期期末試験（2027年2月）の7科目について、4択問題を続けて解いて知識を固めるためのサイトです。解く・記録するのはブラウザだけで動きます。外から問題を追加する窓口だけ、Cloudflare のサーバーを使います。
 
 - 問題は `public/questions/` の科目ごとのファイルに、決まった書き方のテキストで入っています。
 - 答えた結果（正解・不正解の回数と、最後に正解したかどうか、日ごとの回答数）は、そのブラウザの localStorage に保存されます。
@@ -26,11 +26,14 @@ python -m http.server 8765 --directory public
 | パス | 内容 |
 |---|---|
 | `public/index.html` | 画面の骨組み |
+| `public/format.js` | 問題の書き方を読み取る処理（画面とサーバーの両方で使う） |
 | `public/style.css` | 見た目 |
-| `public/app.js` | 問題の読み込み・出題・採点・記録 |
+| `public/app.js` | 問題の読み込み・出題・採点・記録・追加の画面 |
 | `public/questions/index.js` | 読み込む問題ファイルの一覧（ここに書いた順に科目が並ぶ） |
 | `public/questions/*.js` | 科目ごとの問題 |
-| `wrangler.jsonc` | Cloudflare Workers の設定（`public/` を静的アセットとして配信） |
+| `src/worker.js` | 外から問題を追加する窓口（`/api/questions`） |
+| `test/api.test.mjs` | 窓口の試験 |
+| `wrangler.jsonc` | Cloudflare Workers の設定（`public/` の配信、追加した問題の保存場所、回数の制限） |
 
 ## デプロイ（Cloudflare Workers）
 
@@ -58,6 +61,55 @@ GitHub と連携した Workers Builds で、`main` に push すると自動で�
    ```
 
 2. `public/questions/index.js` の一覧に、そのファイル名を1行足す
+
+## 外から問題を足す（パスワードが要る）
+
+ファイルを直したり push したりせずに、スマホやほかのプログラムから足せます。足した問題は Cloudflare の保存場所（Durable Object）に入り、すぐにすべての端末で出題されます。`public/questions/` のファイルは変わりません。
+
+### 画面から
+
+https://4taku-drill.iise2xqyz.com/#add を開くか、トップ画面のいちばん下の「問題を追加する」を押します。下の「問題の書き方」のテキストをそのまま貼り付けられ、送る前に読み取り結果とまちがいが出ます。足した問題は同じ画面から消せます。
+
+### プログラムから
+
+```bash
+curl -X POST https://4taku-drill.iise2xqyz.com/api/questions \
+  -H "Authorization: Bearer $ADD_PASSWORD" \
+  -H "Content-Type: application/json" \
+  --data-binary @question.json
+```
+
+```json
+{ "subject": "代数学Ⅱ", "topic": "テンソル積", "text": "Q. 問題文\n* 正解\n- 誤り1\n- 誤り2\n- 誤り3\n> 解説" }
+```
+
+| 操作 | 内容 | パスワード |
+|---|---|---|
+| `GET /api/questions` | 足した問題の一覧 | 要らない |
+| `POST /api/questions` | 足す。`subject`（科目名）、`topic`（単元名。`text` の中の `## ` が優先）、`text`（問題。何問でも） | 要る |
+| `DELETE /api/questions/<id>` | 足した問題を消す（問題ファイルの問題は消せない） | 要る |
+
+- 1問でもまちがいがあれば、何も足さずに、行番号つきの理由を返します（400）。
+- すでにある問題はとばします。同じ内容を送り直しても増えません。
+- 今ない科目名は、打ちまちがいを防ぐために断ります。新しい科目にするときは `"newSubject": true` を付けます。
+- `前提:` には、その科目のどこかで扱われている用語だけを書けます。
+- 1回に100問・100KB まで、合計3000問までです。書き込みは、同じ相手から1分に20回までです。
+
+### パスワード
+
+Cloudflare のシークレット `ADD_PASSWORD` に入れます。コードや設定ファイルには書きません。設定するまで、または16文字より短いあいだは、足すことも消すこともできません。
+
+- 決める・変える：Cloudflare の画面で Workers & Pages → `4taku-drill` → Settings → Variables and Secrets → Add → 種類を Secret、名前を `ADD_PASSWORD` にして保存する。使えるのは半角の英数字と記号です。ほかで使っていない、長くて推測できないものにします。
+- パスワードを知っている人は、だれでも足したり消したりできます。もれたと思ったら、同じ場所で新しいものに変えます（古いものはすぐ使えなくなります）。
+
+### 手元で試す
+
+`.dev.vars` に `ADD_PASSWORD="手元専用の16文字以上"` と書き（git には入りません）、次で動かします。手元で足した問題は、公開中のサイトには出ません。
+
+```bash
+npm run dev -- --port 8788
+npm test
+```
 
 ## 問題の書き方
 
