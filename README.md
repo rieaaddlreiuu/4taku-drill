@@ -32,15 +32,38 @@ python -m http.server 8765 --directory public
 | `public/questions/index.js` | 読み込む問題ファイルの一覧（ここに書いた順に科目が並ぶ） |
 | `public/questions/*.js` | 科目ごとの問題 |
 | `src/worker.js` | 外から問題を追加する窓口（`/api/questions`） |
+| `scripts/questions.mjs` | 問題ファイルを、コードとして動かさずに読み取る（形が崩れたファイルはまちがいとして返す） |
+| `scripts/check.mjs` | 問題ファイルの検査と、PR が「問題を足しただけ」かの判定 |
 | `scripts/catalog.mjs` | 窓口が重複や用語名を調べるための一覧（`src/catalog.json`）を、デプロイのたびに問題ファイルから作る |
+| `.github/workflows/questions.yml` | PR と push のたびに問題ファイルを検査し、問題を足しただけの PR を自動でマージする |
 | `test/api.test.mjs` | 窓口の試験 |
 | `wrangler.jsonc` | Cloudflare Workers の設定（`public/` の配信、追加した問題の保存場所、回数の制限） |
 
 ## デプロイ（Cloudflare Workers）
 
-GitHub と連携した Workers Builds で、`main` に push すると自動でデプロイされます（デプロイコマンドは `npx wrangler deploy`）。公開先のドメインは `wrangler.jsonc` の `routes` で指定しています。問題を足したら、commit して push すれば公開中のサイトにも出ます。
+GitHub と連携した Workers Builds で、`main` に push すると自動でデプロイされます（デプロイコマンドは `npx wrangler deploy`）。PR を出すと、そのブランチのプレビューも作られます（`npx wrangler preview`。設定は `wrangler.jsonc` の `previews`）。プレビューの追加した問題の保存場所は本番とは別で、パスワードもないので、追加や削除はできません。公開先のドメインは `wrangler.jsonc` の `routes` で指定しています。問題を足したら、commit して push すれば公開中のサイトにも出ます。
 
 ## 問題を足す
+
+問題を足すいちばんの方法は、問題ファイルを直す PR を GitHub に出すことです（パスワードは要りません）。
+
+### PR で足す（自動でマージされる）
+
+PR を出すと、GitHub Actions（`.github/workflows/questions.yml`）が `node scripts/check.mjs` で問題ファイルを調べます。次のすべてを満たす PR は、検査が通れば自動で main に squash マージされ、そのまま Workers Builds でデプロイされます。
+
+- 変えたファイルが `public/questions/` の `.js` だけ（新しい科目のファイルと `index.js` の一覧も含む）
+- 今ある問題を1つも消さず、1文字も書きかえていない（足しただけ）
+- 下書き（draft）でなく、このリポジトリの中のブランチから `main` へのもの
+
+コードや設定を変える PR、今ある問題を直す PR は、自動ではマージしません。中身を見てからマージします。
+検査で見るのは書き方のまちがい（正解がない、同じ問題が2つある、前提の用語がない、など）と、ファイルの形（`QUIZ.add` で科目名と問題のテキストを渡すだけで、ほかのコードが入っていないか）です。問題の中身が正しいかは見ません。
+
+手元で同じ検査をするには、次を実行します。
+
+```bash
+node scripts/check.mjs                    # まちがいがあれば一覧を出す
+node scripts/check.mjs --base origin/main  # main から足しただけの変更か
+```
 
 ### 今ある科目に足す
 
@@ -65,7 +88,7 @@ GitHub と連携した Workers Builds で、`main` に push すると自動で�
 
 ## 外から問題を足す（パスワードが要る）
 
-ファイルを直したり push したりせずに、スマホやほかのプログラムから足せます。足した問題は Cloudflare の保存場所（Durable Object）に入り、すぐにすべての端末で出題されます。`public/questions/` のファイルは変わりません。
+PR を使わずに、ファイルを直したり push したりせずに、スマホやほかのプログラムから足せます。足した問題は Cloudflare の保存場所（Durable Object）に入り、すぐにすべての端末で出題されます。`public/questions/` のファイルは変わりません。
 
 ### 画面から
 
@@ -95,6 +118,7 @@ curl -X POST https://4taku-drill.iise2xqyz.com/api/questions \
 - 今ない科目名は、打ちまちがいを防ぐために断ります。新しい科目にするときは `"newSubject": true` を付けます。
 - `前提:` には、その科目のどこかで扱われている用語だけを書けます。
 - 1回に100問・100KB まで、合計3000問までです。書き込みは、同じ相手から1分に20回までです。
+- ここで足した問題と同じ問題（科目・問題文・正解が同じ）があとから問題ファイルに入ると、問題ファイルのほうが出題され、記録もそのまま引き継がれます。
 
 ### パスワード
 
