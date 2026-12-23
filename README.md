@@ -41,7 +41,7 @@ python -m http.server 8765 --directory public
 
 ## デプロイ（Cloudflare Workers）
 
-GitHub と連携した Workers Builds で、`main` に push すると自動でデプロイされます（デプロイコマンドは `npx wrangler deploy`）。公開先のドメインは `wrangler.jsonc` の `routes` で指定しています。問題を足したら、commit して push すれば公開中のサイトにも出ます。
+GitHub と連携した Workers Builds で、`main` に push すると自動でデプロイされます（デプロイコマンドは `npx wrangler deploy`）。PR を出すと、そのブランチのプレビューも作られます（`npx wrangler preview`。設定は `wrangler.jsonc` の `previews`）。プレビューの追加した問題の保存場所は本番とは別で、パスワードもないので、追加や削除はできません。公開先のドメインは `wrangler.jsonc` の `routes` で指定しています。問題を足したら、commit して push すれば公開中のサイトにも出ます。
 
 ## 問題を足す
 

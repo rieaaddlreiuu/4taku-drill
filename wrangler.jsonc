@@ -16,6 +16,15 @@
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["QuestionStore"] }],
   // 追加・削除は、同じ相手から1分に20回まで（パスワードの総当たりを防ぐ）
   "ratelimits": [{ "name": "WRITE_LIMIT", "namespace_id": "4001", "simple": { "limit": 20, "period": 60 } }],
+  // PR ごとのプレビュー（Workers Builds が npx wrangler preview で作る）の設定。
+  // 追加した問題の保存場所はプレビューごとに新しく作られ、本番の問題には触れない。回数の制限も本番とは別に数える。
+  // パスワードはプレビューには入らないので、プレビューからは追加も削除もできない。
+  "previews": {
+    "durable_objects": {
+      "bindings": [{ "name": "STORE", "class_name": "QuestionStore" }]
+    },
+    "ratelimits": [{ "name": "WRITE_LIMIT", "namespace_id": "4002", "simple": { "limit": 20, "period": 60 } }]
+  },
   // 追加用のパスワード ADD_PASSWORD は、ここには書かずに Cloudflare の画面でシークレットとして登録する
   // 公開先（iise2xqyz.com は Cloudflare で DNS を管理しているゾーン。デプロイ時に DNS レコードと証明書が自動で作られる）
   "routes": [
